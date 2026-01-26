@@ -11,8 +11,8 @@
 Adafruit_NeoPixel strip(NUMPIXELS, RGB_LED, NEO_GRB + NEO_KHZ800);
 DHT dht(DHT_PIN, DHTTYPE);
 
-const char* ssid = "Totalplay-02AE";
-const char* password = "02AECF1EE6MDwQak";
+const char* ssid = "*****";
+const char* password = "*****";
 
 WebServer server(80);
 
