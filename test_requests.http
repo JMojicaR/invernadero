@@ -1,0 +1,39 @@
+### Turn Led Red
+POST http://192.168.100.59:80/api/config
+Content-Type: application/json
+
+{
+  "color": "Red",
+  "threshold": 3
+}
+
+### Turn Led Green
+POST http://192.168.100.59:80/api/config
+Content-Type: application/json
+
+{
+  "color": "Green",
+  "threshold": 3
+}
+
+### Turn Led Blue
+POST http://192.168.100.59:80/api/config
+Content-Type: application/json
+
+{
+  "color": "Blue",
+  "threshold": 3
+}
+
+### Turn Led OFF
+POST http://192.168.100.59:80/api/config
+Content-Type: application/json
+
+{
+  "color": "Orange",
+  "threshold": 3
+}
+
+### Get Temp an Humidity Status
+GET http://192.168.100.59:80/api/estado
+Content-Type: application/json
