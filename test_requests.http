@@ -1,5 +1,5 @@
 ### Turn Led Red
-POST http://192.168.100.59:80/api/config
+POST http://192.168.100.110:80/api/config
 Content-Type: application/json
 
 {
@@ -8,7 +8,7 @@ Content-Type: application/json
 }
 
 ### Turn Led Green
-POST http://192.168.100.59:80/api/config
+POST http://192.168.100.110:80/api/config
 Content-Type: application/json
 
 {
@@ -17,7 +17,7 @@ Content-Type: application/json
 }
 
 ### Turn Led Blue
-POST http://192.168.100.59:80/api/config
+POST http://192.168.100.110:80/api/config
 Content-Type: application/json
 
 {
@@ -26,7 +26,7 @@ Content-Type: application/json
 }
 
 ### Turn Led OFF
-POST http://192.168.100.59:80/api/config
+POST http://192.168.100.110:80/api/config
 Content-Type: application/json
 
 {
@@ -35,5 +35,5 @@ Content-Type: application/json
 }
 
 ### Get Temp an Humidity Status
-GET http://192.168.100.59:80/api/estado
+GET http://192.168.100.110:80/api/estado
 Content-Type: application/json

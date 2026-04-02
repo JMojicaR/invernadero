@@ -2,7 +2,31 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ArduinoJson.h>
+#include <esp_now.h>
+#include <ESPmDNS.h>
 #include "DHT.h"
+
+// --- Configuración Distribuida ---
+#define DEVICE_PRIORITY 1      // ¡Cambiar a 2 o 3 para otros dispositivos!
+#define HEARTBEAT_INTERVAL 1000 // ms
+#define TIMEOUT_THRESHOLD 3000  // ms
+#define MAX_PEERS 3
+const uint8_t broadcastAddress[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+struct HeartbeatData {
+  uint32_t priority;
+  uint8_t mac[6];
+};
+
+enum Role { ROLE_SLAVE, ROLE_MASTER };
+Role currentRole = ROLE_SLAVE;
+bool serverRunning = false;
+
+uint32_t lastHeartbeatTime = 0;
+uint32_t lastMasterSeenTime = 0;
+uint32_t highestSawPriority = 0;
+
+// --- Configuración Original ---
 
 #define DHT_PIN 8     // Comunication pin for DHT sensor
 #define DHTTYPE DHT11 // DHT sensor type
@@ -11,8 +35,8 @@
 Adafruit_NeoPixel strip(NUMPIXELS, RGB_LED, NEO_GRB + NEO_KHZ800);
 DHT dht(DHT_PIN, DHTTYPE);
 
-const char* ssid = "*****";
-const char* password = "*****";
+const char* ssid = "********";
+const char* password = "********";
 
 WebServer server(80);
 
@@ -78,26 +102,105 @@ void handlePostConfig() {
   server.send(200, "application/json", "{\"message\":\"configuracion recibida\"}");
 }
 
-void setup() {
-  // put your setup code here, to run once:
-  Serial.begin(115200);
-  WiFi.begin(ssid, password);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
-  WiFi.setSleep(false);
-  while (WiFi.status() != WL_CONNECTED) { delay(1000); Serial.println("."); }
-  Serial.println(WiFi.localIP());
-
-  server.on("/api/estado", HTTP_GET, handleGetEstado);
-  server.on("/api/config", HTTP_POST, handlePostConfig);
+void onDataRecv(const esp_now_recv_info *info, const uint8_t *data, int len) {
+  HeartbeatData incoming;
+  memcpy(&incoming, data, sizeof(HeartbeatData));
   
-  server.begin();
-  dht.begin();
+  if (incoming.priority > highestSawPriority) {
+    highestSawPriority = incoming.priority;
+  }
+  
+  if (incoming.priority > DEVICE_PRIORITY) {
+    lastMasterSeenTime = millis();
+  }
+}
 
+void setupESPNow() {
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("Error init ESP-NOW");
+    return;
+  }
+  
+  esp_now_register_recv_cb(onDataRecv);
+  
+  esp_now_peer_info_t peerInfo;
+  memset(&peerInfo, 0, sizeof(peerInfo));
+  memcpy(peerInfo.peer_addr, broadcastAddress, 6);
+  peerInfo.channel = 0;  
+  peerInfo.encrypt = false;
+  
+  if (esp_now_add_peer(&peerInfo) != ESP_OK) {
+    Serial.println("Error adding peer");
+  }
+}
+
+void startMasterServices() {
+  if (!serverRunning) {
+    Serial.println(">>> Promoting to MASTER");
+    if (!MDNS.begin("ESP32")) {
+      Serial.println("Error setup MDNS");
+    } else {
+      MDNS.addService("http", "tcp", 80);
+      Serial.println("mDNS responder started at ESP32.local");
+    }
+    
+    server.on("/api/estado", HTTP_GET, handleGetEstado);
+    server.on("/api/config", HTTP_POST, handlePostConfig);
+    server.begin();
+    serverRunning = true;
+    neopixelWrite(RGB_LED, 0, 0, 100); // Azul for Master
+  }
+}
+
+void stopMasterServices() {
+  if (serverRunning) {
+    Serial.println("<<< Demoting to SLAVE");
+    server.stop();
+    MDNS.end();
+    serverRunning = false;
+    neopixelWrite(RGB_LED, 0, 100, 0); // Verde for Slave
+  }
+}
+
+void updateLeaderElection() {
+  uint32_t now = millis();
+  
+  // Enviar heartbeat
+  if (now - lastHeartbeatTime > HEARTBEAT_INTERVAL) {
+    HeartbeatData me;
+    me.priority = DEVICE_PRIORITY;
+    WiFi.macAddress(me.mac);
+    esp_now_send(broadcastAddress, (uint8_t *)&me, sizeof(HeartbeatData));
+    lastHeartbeatTime = now;
+  }
+  
+  // Elección de líder
+  if (now - lastMasterSeenTime > TIMEOUT_THRESHOLD) {
+    // Si no he visto a nadie mayor que yo por un tiempo, soy Maestro
+    currentRole = ROLE_MASTER;
+    startMasterServices();
+  } else {
+    // Hay alguien con mayor prioridad activo
+    currentRole = ROLE_SLAVE;
+    stopMasterServices();
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED) { delay(1000); Serial.print("."); }
+  Serial.println("\nWiFi Connected. IP: " + WiFi.localIP().toString());
+
+  setupESPNow();
+  dht.begin();
+  neopixelWrite(RGB_LED, 0, 100, 0); // Comenzar como Verde (Esclavo)
 }
 
 void loop() {
-  // put your main code here, to run repeatedly:
-
-  server.handleClient();
-
+  updateLeaderElection();
+  if (serverRunning) {
+    server.handleClient();
+  }
 }
