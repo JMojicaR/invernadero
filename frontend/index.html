@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plant Monitor — WiFi</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,sans-serif;background:#0b1120;color:#e2e8f0;min-height:100vh}
+  .header{background:#1e293b;border-bottom:1px solid #334155;padding:20px 32px;display:flex;justify-content:space-between;align-items:center}
+  .header h1{font-size:1.4rem;font-weight:600}
+  .header .badge{background:#3b82f6;padding:4px 12px;border-radius:20px;font-size:.75rem;font-weight:600}
+  .container{max-width:1100px;margin:0 auto;padding:24px 16px}
+  .toolbar{display:flex;gap:12px;margin-bottom:24px;flex-wrap:wrap}
+  .btn{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:10px 20px;border-radius:10px;cursor:pointer;font-size:.9rem;transition:all .2s}
+  .btn:hover{background:#334155}
+  .btn.primary{background:#3b82f6;border-color:#3b82f6}
+  .btn.primary:hover{background:#2563eb}
+  .btn.danger{background:#ef4444;border-color:#ef4444}
+  .btn.danger:hover{background:#dc2626}
+  .btn.small{padding:6px 12px;font-size:.8rem}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:24px;transition:border-color .3s}
+  .card.ok{border-color:#22c55e}
+  .card.warning{border-color:#eab308}
+  .card.critical{border-color:#ef4444}
+  .card-header{display:flex;justify-content:space-between;align-items:start;margin-bottom:16px}
+  .card-title{font-size:1.1rem;font-weight:600}
+  .card-location{font-size:.8rem;color:#94a3b8}
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+  .metric{background:#0f172a;border-radius:10px;padding:12px;text-align:center}
+  .metric .label{font-size:.7rem;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
+  .metric .value{font-size:1.5rem;font-weight:700;margin-top:4px}
+  .metric.ok .value{color:#22c55e}
+  .metric.warning .value{color:#eab308}
+  .metric.critical .value{color:#ef4444}
+  .metric.unknown .value{color:#64748b}
+  .card-actions{display:flex;gap:8px;margin-top:8px}
+  .updated{font-size:.7rem;color:#475569;text-align:right;margin-top:8px}
+
+  /* Modal */
+  .modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;justify-content:center;align-items:center}
+  .modal-overlay.active{display:flex}
+  .modal{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:28px;width:90%;max-width:420px}
+  .modal h2{font-size:1.2rem;margin-bottom:20px}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:.85rem;color:#94a3b8;margin-bottom:6px}
+  .field input{width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 14px;color:#e2e8f0;font-size:.95rem}
+  .field input:focus{outline:none;border-color:#3b82f6}
+  .field-row{display:flex;gap:8px}
+  .field-row .field{flex:1}
+  .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:24px}
+  .toast{position:fixed;bottom:24px;right:24px;background:#22c55e;color:#000;padding:12px 24px;border-radius:10px;font-weight:600;opacity:0;transition:opacity .3s;z-index:200}
+  .toast.show{opacity:1}
+  .empty{text-align:center;padding:60px 20px;color:#475569}
+  .empty .icon{font-size:3rem;margin-bottom:12px}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🌱 Plant Monitor <span class="badge">WiFi</span></h1>
+  <button class="btn primary" onclick="openAddModal()">+ Add Plant</button>
+</div>
+
+<div class="container">
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty">
+    <div class="icon">🪴</div>
+    <p>No plants yet. Add your first plant to start monitoring.</p>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <h2 id="modalTitle">Add Plant</h2>
+    <input type="hidden" id="editId">
+    <div class="field">
+      <label>Name</label>
+      <input id="plantName" placeholder="e.g. Monstera">
+    </div>
+    <div class="field">
+      <label>Location</label>
+      <input id="plantLocation" placeholder="e.g. Living Room">
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Temp Min (°C)</label>
+        <input id="tempMin" type="number" value="18" step="0.5">
+      </div>
+      <div class="field">
+        <label>Temp Max (°C)</label>
+        <input id="tempMax" type="number" value="28" step="0.5">
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>Humidity Min (%)</label>
+        <input id="humMin" type="number" value="40" step="1">
+      </div>
+      <div class="field">
+        <label>Humidity Max (%)</label>
+        <input id="humMax" type="number" value="70" step="1">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn danger" id="deleteBtn" style="display:none" onclick="deletePlant()">Delete</button>
+      <button class="btn primary" onclick="savePlant()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = window.location.origin;
+
+async function fetchDashboard() {
+  try {
+    const r = await fetch(API + '/dashboard');
+    const plants = await r.json();
+    render(plants);
+  } catch(e) {
+    console.error(e);
+  }
+}
+
+function render(plants) {
+  const grid = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+
+  if (!plants.length) {
+    grid.innerHTML = '';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  grid.innerHTML = plants.map(p => `
+    <div class="card ${overallStatus(p)}">
+      <div class="card-header">
+        <div>
+          <div class="card-title">${esc(p.name)}</div>
+          <div class="card-location">${esc(p.location || '—')}</div>
+        </div>
+        <div>
+          <button class="btn small" onclick="openEditModal(${p.id})">✏️</button>
+          <button class="btn small" onclick="pumpPlant(${p.id})">💧</button>
+        </div>
+      </div>
+      <div class="metrics">
+        <div class="metric ${p.temp_status}">
+          <div class="label">🌡 Temp</div>
+          <div class="value">${p.temperature != null ? p.temperature.toFixed(1)+'°C' : '—'}</div>
+        </div>
+        <div class="metric ${p.humidity_status}">
+          <div class="label">💧 Humidity</div>
+          <div class="value">${p.humidity != null ? p.humidity.toFixed(1)+'%' : '—'}</div>
+        </div>
+        <div class="metric ${p.moisture_status}">
+          <div class="label">🌿 Soil</div>
+          <div class="value">${p.moisture != null ? p.moisture.toFixed(0)+'%' : '—'}</div>
+        </div>
+        <div class="metric unknown">
+          <div class="label">🔋 Battery</div>
+          <div class="value">${p.battery_v != null ? p.battery_v.toFixed(1)+'V' : '—'}</div>
+        </div>
+      </div>
+      ${p.pump_queued ? '<div style="color:#60a5fa;font-size:.8rem;margin-bottom:8px">💧 Pump queued: '+p.pump_duration+'s</div>' : ''}
+      <div class="updated">${p.updated_at ? 'Updated ' + timeAgo(p.updated_at) : 'No data'}</div>
+    </div>
+  `).join('');
+}
+
+function overallStatus(p) {
+  const s = [p.temp_status, p.humidity_status, p.moisture_status];
+  if (s.includes('critical')) return 'critical';
+  if (s.includes('warning')) return 'warning';
+  if (s.includes('unknown') && p.temperature == null) return '';
+  return 'ok';
+}
+
+function timeAgo(ts) {
+  const diff = (Date.now() - new Date(ts + 'Z').getTime()) / 1000;
+  if (diff < 60) return Math.floor(diff) + 's ago';
+  if (diff < 3600) return Math.floor(diff/60) + 'm ago';
+  if (diff < 86400) return Math.floor(diff/3600) + 'h ago';
+  return Math.floor(diff/86400) + 'd ago';
+}
+
+async function pumpPlant(id) {
+  const dur = prompt('Pump duration (seconds)?', '5');
+  if (!dur) return;
+  await fetch(API + '/plants/' + id + '/pump', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({duration_sec: parseInt(dur)})
+  });
+  toast('💧 Pump queued for ' + dur + 's');
+  fetchDashboard();
+}
+
+// Modal
+function openAddModal() {
+  document.getElementById('editId').value = '';
+  document.getElementById('modalTitle').textContent = 'Add Plant';
+  document.getElementById('deleteBtn').style.display = 'none';
+  document.getElementById('plantName').value = '';
+  document.getElementById('plantLocation').value = '';
+  document.getElementById('tempMin').value = 18;
+  document.getElementById('tempMax').value = 28;
+  document.getElementById('humMin').value = 40;
+  document.getElementById('humMax').value = 70;
+  document.getElementById('modal').classList.add('active');
+}
+
+function openEditModal(id) {
+  document.getElementById('modal').classList.add('active');
+  document.getElementById('modalTitle').textContent = 'Edit Plant';
+  document.getElementById('deleteBtn').style.display = 'inline-block';
+  document.getElementById('editId').value = id;
+
+  fetch(API + '/plants/' + id)
+    .then(r => r.json())
+    .then(p => {
+      document.getElementById('plantName').value = p.name;
+      document.getElementById('plantLocation').value = p.location || '';
+      document.getElementById('tempMin').value = p.optimal_temp_min;
+      document.getElementById('tempMax').value = p.optimal_temp_max;
+      document.getElementById('humMin').value = p.optimal_humidity_min;
+      document.getElementById('humMax').value = p.optimal_humidity_max;
+    });
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('active');
+}
+
+async function savePlant() {
+  const id = document.getElementById('editId').value;
+  const data = {
+    name: document.getElementById('plantName').value,
+    location: document.getElementById('plantLocation').value,
+    optimal_temp_min: parseFloat(document.getElementById('tempMin').value),
+    optimal_temp_max: parseFloat(document.getElementById('tempMax').value),
+    optimal_humidity_min: parseFloat(document.getElementById('humMin').value),
+    optimal_humidity_max: parseFloat(document.getElementById('humMax').value),
+  };
+  const method = id ? 'PUT' : 'POST';
+  const url = API + '/plants' + (id ? '/' + id : '');
+  await fetch(url, {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  closeModal();
+  toast(id ? 'Plant updated' : 'Plant added');
+  fetchDashboard();
+}
+
+async function deletePlant() {
+  const id = document.getElementById('editId').value;
+  if (!confirm('Delete this plant and all its data?')) return;
+  await fetch(API + '/plants/' + id, {method:'DELETE'});
+  closeModal();
+  toast('Plant deleted');
+  fetchDashboard();
+}
+
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+document.getElementById('modal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+fetchDashboard();
+setInterval(fetchDashboard, 5000);
+</script>
+</body>
+</html>
